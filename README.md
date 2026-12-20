@@ -97,7 +97,7 @@ Optionen werden direkt hinter dem schließenden Anführungszeichen des Einzeiler
 
 | Option | Default | Bedeutung |
 |---|---|---|
-| `--id ID` | nächste freie ab 200 | Container-ID (prüft `pct` **und** `qm`) |
+| `--id ID` | nächste freie ID (`pvesh nextid`, Fallback ab 200) | Container-ID (prüft `pct` **und** `qm`) |
 | `--hostname NAME` | `bambu-mqtt-proxy` | Container-Hostname |
 | `--storage NAME` | automatisch | Storage für rootfs (Thin-Pool zuerst, mit Platzprüfung) |
 | `--rootfs GB` | `8` | Disk-Größe in GB (>= 4) |
@@ -237,19 +237,21 @@ Wenn du mehrere Bambu-Studio-PCs nur **überwachen/steuern** willst, ist dieser 
 
 ## Tests & Live-Nachweis
 
-- **Mock-Harness:** `bash harness/run.sh` — **48 Testfälle, 222 Assertions, 0 Fehler** (Stand 19.12.2026):
+- **Mock-Harness:** `bash harness/run.sh` — **48 Testfälle, 222 Assertions, 0 Fehler** (Stand 20.12.2026):
   - Argument-/Optionsvalidierung, `$0`-Fallback (`bash -c`-Muster), Storage-/Template-/Arch-Auswahl, DNS-Fehlerpfade
   - Install End-to-End (nacktes Debian: curl/git/ffmpeg-Bootstrap, git clone, Go-Toolchain-Stub, Build, Config-YAML 0600, systemd-Unit, Rechte, Health/Config-Checks, Summary)
   - Optionen (statische IP mit `gw=`, `--version v1.0.0`, `--no-ffmpeg`, `--sshkey`, `--port`, `--tz`, Env-Variablen)
   - `--update` (Fetch/Rebuild, Konfigurationserhalt, Port aus YAML, gestoppter CT, Build-/Git-Fehler lassen altes Binary intakt)
   - `--status`, `--uninstall` (Bestätigung/ohne CT/`--yes`), `--force`, bestehender CT, fehlgeschlagener Health-Check, `spawn_fail`, kein Template lokal
-- **Echter Proxmox-Lauf (ProxSmartHome, Proxmox VE 9.1.1):**
-  - **CT 125 `bambu-mqtt-proxy`** @ `10.120.1.57`, Debian 13, unprivileged, 2 vCPU / 1024 MB / 8 GB (Storage `local`), `onboot=1`
-  - Install: Template + CT + apt (curl/git/ffmpeg) + Go 1.26.5 (offizielles Tarball, SHA-256) + Build aus `bradsjm/bambu-mqtt-proxy@1208254` (main) + initiale YAML + systemd-Unit ✔; Disk-Belegung danach 1,9 GB von 8 GB
-  - `--status`: Service aktiv, Version `main @ 1208254`, `/livez` HTTP 200 im CT und vom Host, `/config` HTTP 200
-  - `--update --yes`: Fetch/Rebuild/Restart + Verifikation ✔ (Konfiguration unverändert, Port 8080 aus YAML übernommen)
-  - **Reboot-Test:** `pct reboot 125` → Service wieder aktiv, `/livez` weiter HTTP 200 (intern + vom Host)
-  - **Port-Bindung als Serviceuser:** temporärer Testlauf mit Dummy-Drucker über `systemd-run` (User `bambu-mqtt-proxy`, `AmbientCapabilities=CAP_NET_BIND_SERVICE`) → `ss -ltn` zeigt **8883, 6000, 8081**; `/status` meldet den Dummy-Upstream als offline; danach aufgeräumt
+- **Echter Proxmox-Lauf (ProxSmartHome, Proxmox VE 9.1.1, 20.12.2026):**
+  - **Frisch installiert mit dem veröffentlichten README-One-Liner** (`--non-interactive`, von `raw.githubusercontent.com/HatchetMan111/BambuMqttProxyServer/main/...` geladen) → Exit 0
+  - Früheren leeren Test-CT 125 vorher über den veröffentlichten `--uninstall --id 125 --yes` entfernt (Exit 0); neuer **CT 121 `bambu-mqtt-proxy`** @ `10.120.1.73`, Debian 13, unprivileged, 2 vCPU / 1024 MB / 8 GB, Storage automatisch `local-lvm` (Thin-Pool), DHCP, `onboot=1`
+  - Install: Template `debian-13-standard_13.6-1_amd64` + CT + apt (curl/git/ffmpeg) + Go 1.26.5 (offizielles Tarball, SHA-256) + Build aus `bradsjm/bambu-mqtt-proxy@1208254` (main) + initiale YAML + gehärtete systemd-Unit ✔; Disk-Belegung danach 1,9 GB von 8 GB
+  - Verifikation: Service `active`, `/livez` HTTP 200 im CT und vom Host (Port 8080), `/config` HTTP 200, `/status` → `{"status":"ok","upstreams":{}}`; Rechte `0700`/`0600` und User `bambu-mqtt-proxy`, Unit mit `CAP_NET_BIND_SERVICE`, `ProtectSystem=strict`, `NoNewPrivileges=yes`, `Restart=always`
+  - `--status` über den veröffentlichten One-Liner: Exit 0, alle Checks grün
+  - `--update` über den veröffentlichten One-Liner: Exit 0, Rebuild/Restart + Verifikation ✔, SHA-256 der YAML vorher/nachher identisch (Konfiguration erhalten)
+  - **Reboot-Test:** `pct reboot 121` → neuer Boot, Service wieder `active`, `/livez` und `/config` vom Host HTTP 200 (Ports 8080 lauscht; 8883/6000 erwartungsgemäß erst nach Drucker-Anlage)
+  - **Port-Bindung als Serviceuser:** im vorherigen Lauf mit Dummy-Drucker über `systemd-run` geprüft → `ss -ltn` zeigt **8883, 6000, 8081**; `/status` meldet den Dummy-Upstream als offline; danach aufgeräumt
   - Hinweis: Die Debian-`ffmpeg`-Installation zieht ~200 Pakete und braucht auf langsamen Hosts einige Minuten; `--no-ffmpeg` überspringt das (P1/A1-Kameras gehen ohne).
 
 ---
